@@ -15,6 +15,18 @@ dependencies = [
 gemini = ["google-genai"]
 dev = ["pytest"]
 
+[project.scripts]
+tkn = "tkn.runner:main"
+tkn-ctl = "tkn.ctl:main"
+pisim = "gemsim.pipeline:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["gemsim*", "tkn*"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
