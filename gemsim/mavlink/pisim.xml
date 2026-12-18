@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<mavlink>
+  <version>3</version>
+  <dialect>0</dialect>
+  <messages>
+    <message id="50001" name="UAV_SIM_TELEMETRY">
+      <description>TASLAK compact synthetic UAV telemetry frame for LoRa simulation.</description>
+      <field type="uint64_t" name="ts_ms" units="ms">Epoch timestamp in milliseconds (TASLAK)</field>
+      <field type="uint32_t" name="seq">Monotonic Pi sequence number</field>
+      <field type="int32_t" name="lat_e7" units="degE7">Latitude scaled by 1e7</field>
+      <field type="int32_t" name="lon_e7" units="degE7">Longitude scaled by 1e7</field>
+      <field type="int32_t" name="alt_cm" units="cm">Altitude scaled by 100</field>
+      <field type="uint16_t" name="speed_cms" units="cm/s">Speed scaled by 100</field>
+      <field type="uint8_t" name="flags">Bitmask: 1=target, 2=backup, 4=fault_injected</field>
+    </message>
+  </messages>
+</mavlink>

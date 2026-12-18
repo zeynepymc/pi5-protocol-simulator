@@ -1,0 +1,21 @@
+[project]
+name = "pisim"
+version = "0.1.0"
+description = "Gemini sentetik veri uretimi simulasyonu (Pi 5 sinirlari icinde, Ubuntu'da)"
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=42",
+    "pydantic>=2",
+    "pymavlink>=2.4.50",
+    "pyserial>=3.5",
+    "pyzmq>=27.3.0",
+]
+
+[project.optional-dependencies]
+gemini = ["google-genai"]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = ["slow: uzun suren fuzz testleri (pytest -m slow ile calistir)"]

@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<mavlink>
+  <version>3</version>
+  <dialect>0</dialect>
+  <messages>
+    <message id="50000" name="TKN_STATE">
+      <description>TKN-Link v1.2 kompakt durum mesaji</description>
+      <field type="uint32_t" name="t_sample" units="s">Ornekleme zamani (Unix)</field>
+      <field type="int32_t"  name="lat"      units="degE7">Enlem</field>
+      <field type="int32_t"  name="lon"      units="degE7">Boylam</field>
+      <field type="int16_t"  name="alt_rel"  units="dm">Goreli irtifa</field>
+      <field type="int16_t"  name="roll"     units="cdeg">Yatis</field>
+      <field type="int16_t"  name="pitch"    units="cdeg">Yunuslama</field>
+      <field type="uint16_t" name="yaw"      units="cdeg">Yonelim</field>
+      <field type="uint16_t" name="gs"       units="cm/s">Yer hizi</field>
+      <field type="uint16_t" name="flags">Bayrak alani</field>
+      <extensions/>
+      <field type="int32_t"  name="det_lat"   units="degE7">Hedef enlemi</field>
+      <field type="int32_t"  name="det_lon"   units="degE7">Hedef boylami</field>
+      <field type="uint8_t"  name="det_class">0 yok, 1 hedef-A, 2 hedef-B, 3 bilinmeyen</field>
+      <field type="uint8_t"  name="det_conf"  units="%">Guven skoru</field>
+      <field type="uint8_t"  name="det_id">Tespit no (1-255)</field>
+      <field type="uint8_t"  name="det_dt_s"  units="s">t_sample - t_tespit</field>
+    </message>
+
+    <message id="50001" name="TKN_HEALTH">
+      <description>TKN-Link v1.2 saglik mesaji</description>
+      <field type="uint32_t" name="uptime_s"       units="s">Acilistan beri</field>
+      <field type="uint32_t" name="tx_count">Gonderilen zarf sayisi</field>
+      <field type="uint32_t" name="airtime_ms_1h"  units="ms">Son 1 saat yayin suresi</field>
+      <field type="uint16_t" name="err_flags">Hata bayraklari</field>
+      <field type="uint16_t" name="backup_since_s" units="s">Yedek veride gecen sure</field>
+      <field type="int8_t"   name="cpu_temp_c"     units="degC">CPU sicakligi</field>
+      <field type="uint8_t"  name="cpu_load"       units="%">CPU yuku</field>
+      <field type="uint8_t"  name="ram_pct"        units="%">RAM kullanimi</field>
+      <field type="uint8_t"  name="queue_len">Bellek kuyrugu</field>
+    </message>
+  </messages>
+</mavlink>

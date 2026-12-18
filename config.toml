@@ -1,0 +1,55 @@
+# TKN-Link v1.2 — Faz 1 (Ubuntu + socat sanal seri port) yapilandirmasi
+
+[radio]
+freq_mhz          = 868.125
+air_rate_bps      = 2400
+tx_power_dbm      = 10                # Faz 2 ilk testleri 10 dBm (13 dBm yalnizca ERP dogrulandiktan sonra)
+lbt_enabled       = true              # ZORUNLU
+uart_dev          = "/tmp/tkn_tx"     # Faz 1 (socat); Faz 2 (Pi 5) icin /dev/ttyAMA0
+rx_dev            = "/tmp/tkn_rx"     # YKI alici sanal seri port ucu
+uart_baud         = 115200
+fixed_mode_prefix = false             # Faz 1 (socat) icin false; Faz 2 (E22) icin true
+target_addr       = 0x0002            # Sabit mod hedef adresi (YKI)
+target_ch         = 18                # 0x12 -> 868.125 MHz
+rssi_trailer      = false             # Faz 2 YKI tarafinda true
+
+[link]
+protocol_ver      = 1
+psk_file          = "./sim_state/psk"
+session_file      = "./sim_state/session"
+tag_len           = 16
+
+[scheduler]
+tx_profile           = "test"         # "field" (DISARMED acilis) | "test"
+state_interval_s     = 60
+min_gap_s            = 5
+duty_cap             = 0.01
+ledger_window_s      = 3600
+ledger_file          = "./sim_state/ledger"
+airtime_fixed_s      = 0.15
+airtime_k            = 1.25
+p0_reserve_frac      = 0.25
+health_every_n       = 20
+det_repeat           = 3
+det_repeat_offsets_s = [10, 25]
+det_queue_max        = 8
+det_ttl_s            = 240
+
+[receiver]
+replay_state_file    = "./sim_state/replay.json"
+replay_time_guard_s  = 120
+
+[guard]
+stale_after_s     = 10
+max_alt_warn_m    = 120
+max_alt_invalid_m = 150
+test_injection    = false
+
+[limits]
+queue_max         = 100
+bus_xsub          = "ipc:///tmp/tkn/xsub"
+bus_xpub          = "ipc:///tmp/tkn/xpub"
+ctl_endpoint      = "ipc:///tmp/tkn/ctl"
+log_dir           = "./sim_state/logs"
+log_max_bytes     = 2097152
+log_backup_count  = 3
