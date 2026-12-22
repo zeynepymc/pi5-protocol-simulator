@@ -1,0 +1,41 @@
+[Unit]
+Description=TKN-Link v1.4 IHA Telemetri Servisi (MAVLink + ZeroMQ + E22 LoRa)
+After=network.target time-sync.target
+Wants=time-sync.target
+
+[Service]
+Type=simple
+User=tkn
+Group=tkn
+SupplementaryGroups=dialout
+WorkingDirectory=/opt/tkn-link
+ExecStart=/opt/tkn-link/.venv/bin/tkn-uav --config /etc/tkn/config.toml --cpus 2 --mem-mb 256
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+
+# Dizinler ve izinler (PSK 0600, ZeroMQ IPC 0700)
+RuntimeDirectory=tkn
+RuntimeDirectoryMode=0700
+StateDirectory=tkn
+StateDirectoryMode=0700
+ConfigurationDirectory=tkn
+ConfigurationDirectoryMode=0700
+
+# Raspberry Pi 5 donanim sinirlari (cgroup v2 — fiziksel RAM, CPU ve gorev limiti)
+MemoryHigh=180M
+MemoryMax=256M
+CPUQuota=50%
+CPUAffinity=0 1
+TasksMax=32
+OOMScoreAdjust=-200
+
+# Sistem guvenligi (salt okunur kok dosya sistemi, yalnizca /var/lib/tkn ve /run/tkn yazilabilir)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/tkn /run/tkn
+
+[Install]
+WantedBy=multi-user.target

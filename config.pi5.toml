@@ -1,0 +1,49 @@
+# TKN-Link v1.4 — Raspberry Pi 5 Ucus (Faz 2) Yapilandirmasi
+# Kurulum yeri: /etc/tkn/config.toml
+
+[protocol]
+wire_version = 2
+
+[radio]
+uart_dev          = "/dev/ttyAMA0"  # Pi 5 UART0 (GPIO 14/15 -> E22-900T22S)
+baudrate          = 115200
+air_rate_bps      = 2400
+tx_power_dbm      = 10              # Yasal 25 mW e.r.p. siniri: anten <=3 dBi ise 13 dBm, >3 dBi ise 10 dBm
+fixed_mode_prefix = true            # E22 sabit mod: 00 02 12 on eki
+target_prefix_hex = "000212"        # ADDH=0x00, ADDL=0x02, CH=0x12 (868.125 MHz)
+
+[bus]
+socket_dir = "/run/tkn"             # systemd RuntimeDirectory (chmod 0700)
+
+[link]
+psk_file     = "/etc/tkn/psk"       # chmod 0600, 32 bayt (Pi 5 ve YKI PC'de ayni olmali)
+session_file = "/var/lib/tkn/session"
+
+[scheduler]
+tx_profile           = "field"      # GUVENLIK: DISARMED baslar (tkn-ctl arm ile acilir)
+state_interval_s     = 60
+health_every_n       = 20
+min_gap_s            = 5
+p0_reserve_frac      = 0.25
+det_repeat_offsets_s = [10, 25]
+ledger_file          = "/var/lib/tkn/ledger.json"
+tx_log_file          = "/var/lib/tkn/logs/tx_events.jsonl"
+
+[receiver]
+uart_dev            = "/dev/ttyUSB0"
+rssi_trailer        = true
+replay_state_file   = "/var/lib/tkn/replay.json"
+replay_time_guard_s = 120
+stale_limit_s       = 10
+log_file            = "/var/lib/tkn/logs/yki_events.jsonl"
+
+[mavlink]
+air_framing        = "mavlink"      # MAVLink v2 TKN_SECURE (msgid 50010) + ChaCha20-Poly1305
+sysid              = 1
+compid             = 191            # MAV_COMP_ID_ONBOARD_COMPUTER
+yki_expected_sysid = 1
+
+[pixhawk]
+state_source = "pixhawk"
+url          = "/dev/ttyAMA1"       # Pixhawk TELEM2 -> Pi 5 UART1 (veya /dev/ttyACM0)
+baud         = 921600

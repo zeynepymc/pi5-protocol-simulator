@@ -1,0 +1,48 @@
+# TKN-Link v1.4 — PC YKI (Yer Kontrol Istasyonu) Yapilandirmasi
+
+[protocol]
+wire_version = 2
+
+[radio]
+uart_dev          = "/dev/ttyUSB0"
+baudrate          = 115200
+air_rate_bps      = 2400
+tx_power_dbm      = 10              # YKI salt okunur; referans olarak 25 mW e.r.p. siniri
+fixed_mode_prefix = true
+target_prefix_hex = "000212"
+
+[bus]
+socket_dir = "/tmp/tkn_yki_run"
+
+[link]
+psk_file     = "~/tkn_yki_state/psk"     # Pi 5 /etc/tkn/psk ile birebir ayni 32 B
+session_file = "~/tkn_yki_state/session"
+
+[scheduler]
+tx_profile           = "field"
+state_interval_s     = 60
+health_every_n       = 20
+min_gap_s            = 5
+p0_reserve_frac      = 0.25
+det_repeat_offsets_s = [10, 25]
+ledger_file          = "~/tkn_yki_state/ledger.json"
+tx_log_file          = "~/tkn_yki_state/logs/tx_events.jsonl"
+
+[receiver]
+uart_dev            = "/dev/ttyUSB0"                # PC USB-UART -> E22-900T22S alici
+rssi_trailer        = true                          # E22 RSSI bayti aktif
+replay_state_file   = "~/tkn_yki_state/replay.json"
+replay_time_guard_s = 120
+stale_limit_s       = 10
+log_file            = "~/tkn_yki_state/logs/yki_events.jsonl"
+
+[mavlink]
+air_framing        = "mavlink"
+sysid              = 1
+compid             = 191
+yki_expected_sysid = 1
+
+[pixhawk]
+state_source = "pixhawk"
+url          = "sim"
+baud         = 921600

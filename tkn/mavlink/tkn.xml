@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<mavlink>
+  <version>3</version>
+  <dialect>0</dialect>
+  <messages>
+    <message id="50010" name="TKN_SECURE">
+      <description>TKN-Link v1.4 hava hatti: ChaCha20-Poly1305 ile muhurlenmis TKN zarfini (STATE/HEALTH) tasiyan MAVLink v2 mesaji.</description>
+      <field type="uint8_t" name="env_len" units="bytes">Gecerli zarf uzunlugu (38..128)</field>
+      <field type="uint8_t[128]" name="envelope">Muhurlu TKN zarfi (SYNC|LEN|VER_TYPE|SESSION|CTR|CT|TAG)</field>
+    </message>
+  </messages>
+</mavlink>

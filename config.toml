@@ -1,0 +1,50 @@
+[protocol]
+wire_version = 2
+
+[radio]
+uart_dev          = "/tmp/tkn_tx"   # Faz 2 Pi 5: "/dev/ttyAMA0"
+baudrate          = 115200
+air_rate_bps      = 2400
+tx_power_dbm      = 10              # Yasal 25 mW e.r.p.: 10 dBm (>3 dBi anten) veya 13 dBm (<=3 dBi)
+fixed_mode_prefix = false           # Faz 1 (socat): false | Faz 2 (E22): true
+target_prefix_hex = "000212"        # ADDH=0x00, ADDL=0x02, CH=0x12 (868.125 MHz)
+
+[bus]
+# Faz 2 Pi 5: "/run/tkn" (chmod 0700)
+socket_dir = "~/tkn_sim_state/run"
+
+[link]
+# Faz 2 Pi 5: "/etc/tkn/psk" (chmod 0600) ve "/var/lib/tkn/session"
+psk_file     = "~/tkn_sim_state/psk"
+session_file = "~/tkn_sim_state/session"
+
+[scheduler]
+tx_profile           = "field"      # field -> DISARMED baslar; test -> ARMED baslar
+state_interval_s     = 60
+health_every_n       = 20
+min_gap_s            = 5
+p0_reserve_frac      = 0.25
+det_repeat_offsets_s = [10, 25]
+ledger_file          = "~/tkn_sim_state/ledger.json"
+tx_log_file          = "~/tkn_sim_state/logs/tx_events.jsonl"
+
+[receiver]
+uart_dev            = "/tmp/tkn_rx"
+rssi_trailer        = false         # Faz 2 E22 YKI'de true
+replay_state_file   = "~/tkn_sim_state/replay.json"
+replay_time_guard_s = 120
+stale_limit_s       = 10
+log_file            = "~/tkn_sim_state/logs/yki_events.jsonl"
+
+[mavlink]
+# Hava hatti: muhurlu TKN zarfi MAVLink v2 TKN_SECURE (msgid 50010) icinde tasinir
+air_framing        = "mavlink"      # "mavlink" | "raw" (v1.3 uyumlulugu)
+sysid              = 1
+compid             = 191            # MAV_COMP_ID_ONBOARD_COMPUTER
+yki_expected_sysid = 1
+
+[pixhawk]
+# Durum telemetrisi kaynagi: Pixhawk MAVLink -> ZeroMQ telem.state
+state_source = "pixhawk"            # "pixhawk" | "gemini"
+url          = "sim"                # Faz 2 Pi 5: "/dev/ttyAMA1" veya "udpin:0.0.0.0:14550"
+baud         = 921600
