@@ -73,14 +73,14 @@ make              # tüm kısayolları listeler
 make test         # hızlı kabul testleri (49 test)
 make test-slow    # 1M iterasyonlu yavaş fuzz testi
 
-# TKN-Link v1.2 simülasyonu (config.toml + şifreli zarf)
+# TKN-Link v1.2 simülasyonu (Ctrl+C ile durdurana kadar kesintisiz akar)
 make tkn          # normal akış (sahte Gemini)
 make tkn-target   # hedef tespiti (+10/+25 sn tekrarlar)
 make tkn-multi    # çoklu hedef senaryosu
 make tkn-offline  # çevrimdışı / yedek veri testi
 make tkn-real     # gerçek Gemini API (GEMINI_API_KEY + GEMINI_MODEL gerekli)
 
-# Temel gemsim simülasyonu
+# Temel gemsim simülasyonu (Ctrl+C ile durdurana kadar kesintisiz akar)
 make sim          # normal akış (sahte Gemini)
 make sim-target   # hedef tespiti
 make sim-offline  # çevrimdışı / yedek veri testi
@@ -93,12 +93,14 @@ make sim-offline  # çevrimdışı / yedek veri testi
 `pyproject.toml` içindeki `[project.scripts]` tanımları sayesinde özel parametrelerle de kısa şekilde çalıştırabilirsiniz:
 
 ```bash
-# TKN-Link v1.2
+# TKN-Link v1.2 (--forever veya --count 0 = Ctrl+C ile durdurana kadar sınırsız)
+uv run tkn --scenario target --forever --speed 1
 uv run tkn --scenario target --count 4 --speed 1
-uv run tkn --fail offline --count 4
+uv run tkn --fail offline --forever
 uv run tkn-ctl status    # field profilinde arm / disarm / status
 
-# Temel gemsim
+# Temel gemsim (--forever veya --count 0 = Ctrl+C ile durdurana kadar sınırsız)
+uv run pisim --scenario normal --forever
 uv run pisim --scenario out_of_range --mode inject --count 12
 uv run pisim --line-fault all --count 12
 ```

@@ -7,6 +7,7 @@ import argparse
 import json
 import multiprocessing as mp
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -60,6 +61,7 @@ def _producer_proc(
     stop_ev,
     report_q,
 ) -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     s = Settings()
     limits = apply_limits(cfg["mem_mb"], cfg["cpus"])
     clock = ScaledClock(cfg["epoch_t0"], cfg["mono_t0"], cfg["speed"])
@@ -76,12 +78,13 @@ def _producer_proc(
 
     sent_to_bus = 0
     target_count = cfg["count"]
+    unlimited = target_count <= 0
     last_report = time.monotonic()
     last_emit_sim_t: float | None = None
 
     try:
         while not stop_ev.is_set():
-            if sent_to_bus < target_count:
+            if unlimited or sent_to_bus < target_count:
                 # Ilk 2 kaydi hemen tamponla; sonrasinda gonderim hizina esit ver ki
                 # sonraki toplu istekler ts_future_horizon_s (300 sn) sinirini asmasin.
                 if sent_to_bus >= 2 and last_emit_sim_t is not None:
@@ -124,6 +127,7 @@ def _packetizer_proc(
     stop_ev,
     report_q,
 ) -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     s = Settings()
     limits = apply_limits(cfg["mem_mb"], cfg["cpus"])
     clock = ScaledClock(cfg["epoch_t0"], cfg["mono_t0"], cfg["speed"])
@@ -167,6 +171,7 @@ def _sender_proc(
     tx_done_ev,
     report_q,
 ) -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     s = Settings()
     limits = apply_limits(cfg["mem_mb"], cfg["cpus"])
     clock = ScaledClock(cfg["epoch_t0"], cfg["mono_t0"], cfg["speed"])
@@ -177,11 +182,12 @@ def _sender_proc(
     last_tx_sim_t: float | None = None
     last_report = time.monotonic()
 
+    unlimited = cfg["count"] <= 0
     with serial.Serial(port_a, s.serial_baud, timeout=0.1) as ser:
         lora = VirtualLoRaSender(ser, s, clock.now, speed=cfg["speed"])
         try:
             while not stop_ev.is_set():
-                if lora.stats["tx_packets"] >= cfg["count"]:
+                if (not unlimited) and lora.stats["tx_packets"] >= cfg["count"]:
                     tx_done_ev.set()
                     time.sleep(0.05)
                     continue
@@ -217,7 +223,7 @@ def _sender_proc(
 
                 if ok:
                     last_tx_sim_t = clock.now()
-                    if lora.stats["tx_packets"] >= cfg["count"]:
+                    if (not unlimited) and lora.stats["tx_packets"] >= cfg["count"]:
                         tx_done_ev.set()
 
                 st = dict(lora.stats)
@@ -238,6 +244,7 @@ def _receiver_proc(
     stop_ev,
     report_q,
 ) -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     s = Settings()
     limits = apply_limits(cfg["mem_mb"], cfg["cpus"])
     clock = ScaledClock(cfg["epoch_t0"], cfg["mono_t0"], cfg["speed"])
@@ -250,7 +257,10 @@ def _receiver_proc(
     with serial.Serial(port_b, s.serial_baud, timeout=0.05) as ser:
         try:
             while not stop_ev.is_set():
-                chunk = ser.read(256)
+                try:
+                    chunk = ser.read(256)
+                except (serial.SerialException, OSError):
+                    break
                 if chunk:
                     recs = decoder.feed(chunk)
                     analyzer.sync_crc_errors(decoder.receive_errors)
@@ -265,7 +275,10 @@ def _receiver_proc(
                     last_report = time.monotonic()
 
             # Kalan baytlari bosalt
-            tail = ser.read(1024)
+            try:
+                tail = ser.read(1024)
+            except (serial.SerialException, OSError):
+                tail = b""
             if tail:
                 recs = decoder.feed(tail)
                 analyzer.sync_crc_errors(decoder.receive_errors)
@@ -359,56 +372,60 @@ def run_pipeline(
                     procs[role] = p
 
                 tx_done_at: float | None = None
-                timeout_s = max(30.0, (count * s.interval_s / eff_speed) + 45.0)
+                unlimited = count <= 0
+                timeout_s = None if unlimited else max(30.0, (count * s.interval_s / eff_speed) + 45.0)
                 start_mono = time.monotonic()
 
-                while True:
-                    while not report_q.empty():
-                        msg = report_q.get_nowait()
-                        if msg["type"] in ("health", "done"):
-                            proc_health[msg["role"]] = msg
-                        elif msg["type"] == "rx_row":
-                            row = msg["row"]
-                            analyzer_mirror.recent_rows.append(row)
-                            analyzer_mirror.stats = Counter(msg["stats"])
-                            if row["alerts"]:
-                                analyzer_mirror.alerts.append(f"seq={row['seq']}: {', '.join(row['alerts'])}")
-                            if not interactive:
-                                dash.print_plain_row(row)
+                try:
+                    while True:
+                        while not report_q.empty():
+                            msg = report_q.get_nowait()
+                            if msg["type"] in ("health", "done"):
+                                proc_health[msg["role"]] = msg
+                            elif msg["type"] == "rx_row":
+                                row = msg["row"]
+                                analyzer_mirror.recent_rows.append(row)
+                                analyzer_mirror.stats = Counter(msg["stats"])
+                                if row["alerts"]:
+                                    analyzer_mirror.alerts.append(f"seq={row['seq']}: {', '.join(row['alerts'])}")
+                                if not interactive:
+                                    dash.print_plain_row(row)
 
-                    if interactive:
-                        dash.render(
-                            analyzer_mirror,
-                            proc_health,
-                            proc_health.get("sender", {}).get("stats", {}),
-                        )
+                        if interactive:
+                            dash.render(
+                                analyzer_mirror,
+                                proc_health,
+                                proc_health.get("sender", {}).get("stats", {}),
+                            )
 
-                    # Otomatik yeniden baslatma (Asama 9)
-                    if not stop_ev.is_set():
-                        for role, p in list(procs.items()):
-                            if not p.is_alive() and p.exitcode not in (0, None):
-                                if restarts[role] < max_restarts:
-                                    restarts[role] += 1
-                                    fn, args = specs[role]
-                                    np = ctx_mp.Process(target=fn, args=args, name=f"pisim-{role}")
-                                    np.start()
-                                    procs[role] = np
-                                else:
-                                    stop_ev.set()
+                        # Otomatik yeniden baslatma (Asama 9)
+                        if not stop_ev.is_set():
+                            for role, p in list(procs.items()):
+                                if not p.is_alive() and p.exitcode not in (0, None):
+                                    if restarts[role] < max_restarts:
+                                        restarts[role] += 1
+                                        fn, args = specs[role]
+                                        np = ctx_mp.Process(target=fn, args=args, name=f"pisim-{role}")
+                                        np.start()
+                                        procs[role] = np
+                                    else:
+                                        stop_ev.set()
 
-                    if tx_done_ev.is_set():
-                        if tx_done_at is None:
-                            tx_done_at = time.monotonic()
-                        elif time.monotonic() - tx_done_at >= max(0.35, 1.5 / eff_speed):
-                            if bridge is not None:
-                                bridge.stop()
-                                bridge = None
-                                time.sleep(0.15)
+                        if tx_done_ev.is_set():
+                            if tx_done_at is None:
+                                tx_done_at = time.monotonic()
+                            elif time.monotonic() - tx_done_at >= max(0.35, 1.5 / eff_speed):
+                                if bridge is not None:
+                                    bridge.stop()
+                                    bridge = None
+                                    time.sleep(0.15)
+                                break
+
+                        if timeout_s is not None and time.monotonic() - start_mono > timeout_s:
                             break
-
-                    if time.monotonic() - start_mono > timeout_s:
-                        break
-                    time.sleep(0.05)
+                        time.sleep(0.05)
+                except KeyboardInterrupt:
+                    pass
 
                 stop_ev.set()
                 for p in procs.values():
@@ -500,7 +517,8 @@ def main(argv=None) -> int:
     ap.add_argument("--mode", default="normal", choices=["normal", "inject"])
     ap.add_argument("--fail", default=None, choices=FAILS, help="sahte Gemini hata enjeksiyonu")
     ap.add_argument("--line-fault", default=None, choices=LINE_FAULTS, help="seri hat bozucu")
-    ap.add_argument("--count", type=int, default=12, help="gonderilecek paket sayisi")
+    ap.add_argument("--count", type=int, default=12, help="gonderilecek paket sayisi (0 = Ctrl+C ile durdurana kadar sinirsiz)")
+    ap.add_argument("--forever", action="store_true", help="Ctrl+C ile durdurana kadar kesintisiz akis (--count 0)")
     ap.add_argument("--speed", type=float, default=None, help="zaman hizlandirma (1.0 = gercek zaman)")
     ap.add_argument("--mem-mb", type=int, default=None)
     ap.add_argument("--cpus", type=int, default=None)
@@ -514,7 +532,7 @@ def main(argv=None) -> int:
         mode=args.mode,
         fail=args.fail,
         line_fault=args.line_fault,
-        count=args.count,
+        count=0 if args.forever else args.count,
         speed=args.speed,
         mem_mb=args.mem_mb,
         cpus=args.cpus,
