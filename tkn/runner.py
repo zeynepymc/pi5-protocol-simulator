@@ -1,5 +1,6 @@
 """TKN-Link v1.2 Faz 1 tam uctan uca Ubuntu + socat calistirici (tkn-bus, producer/guard, packager/uart_writer, yki)."""
 import argparse
+import dataclasses
 import json
 import multiprocessing as mp
 import os
@@ -188,10 +189,26 @@ def _packager_uart_proc(run_cfg: dict, stop_ev, tx_done_ev, report_q) -> None:
     latest_health: dict = {"uptime_s": 0, "cpu_temp_c": 50, "cpu_load": 15, "ram_pct": 20}
     last_report = time.monotonic()
     last_tick_m = now_m
+    last_block_log = 0.0
     tx_target = run_cfg["count"]
     unlimited = tx_target <= 0
+    role_mode = run_cfg.get("role", "both")
 
-    with serial.Serial(cfg.radio.uart_dev, cfg.radio.uart_baud, timeout=0.1) as ser:
+    try:
+        ser = serial.Serial(cfg.radio.uart_dev, cfg.radio.uart_baud, timeout=0.1)
+    except Exception as e:
+        report_q.put({
+            "type": "fatal",
+            "role": "packager",
+            "error": f"UART acilamadi ({cfg.radio.uart_dev} @ {cfg.radio.uart_baud} bps): {e}",
+        })
+        sub_state.close(linger=200)
+        sub_det.close(linger=200)
+        sub_health.close(linger=200)
+        ctl_rep.close(linger=200)
+        return
+
+    with ser:
         writer = UartWriter(ser, r_cfg=cfg.radio, s_cfg=cfg.scheduler, ledger=uart_ledger, gate=gate)
         try:
             while not stop_ev.is_set():
@@ -239,11 +256,31 @@ def _packager_uart_proc(run_cfg: dict, stop_ev, tx_done_ev, report_q) -> None:
                             stale_after_s=cfg.guard.stale_after_s,
                         )
                         if plan is not None:
-                            ok, _reason = writer.write_envelope(plan.envelope, now_mono=now_m, now_wall=now_w)
+                            ok, reason = writer.write_envelope(plan.envelope, now_mono=now_m, now_wall=now_w)
                             if ok:
                                 sched.commit_sent(plan, now_m, now_w)
+                                if role_mode == "tx":
+                                    report_q.put({
+                                        "type": "tx_evt",
+                                        "session": plan.session,
+                                        "ctr": plan.ctr,
+                                        "msg_type": plan.msg_type,
+                                        "prio": plan.tx_class,
+                                        "bytes": len(plan.envelope),
+                                        "dev": cfg.radio.uart_dev,
+                                        "baud": cfg.radio.uart_baud,
+                                        "ledger_used_s": round(sched_ledger.used_s(now_m), 2),
+                                    })
                                 if (not unlimited) and writer.stats["written_packets"] >= tx_target:
                                     tx_done_ev.set()
+                            elif time.monotonic() - last_block_log >= 2.0:
+                                last_block_log = time.monotonic()
+                                report_q.put({
+                                    "type": "tx_blocked",
+                                    "reason": reason,
+                                    "gate": gate.state,
+                                    "ledger_used_s": round(sched_ledger.used_s(now_m), 2),
+                                })
 
                 if time.monotonic() - last_report >= 0.25:
                     st = {
@@ -288,7 +325,19 @@ def _yki_proc(run_cfg: dict, stop_ev, report_q) -> None:
     logger = make_yki_logger(cfg.limits.log_dir, cfg.limits)
     last_report = time.monotonic()
 
-    with serial.Serial(cfg.radio.rx_dev, cfg.radio.uart_baud, timeout=0.05) as ser:
+    try:
+        ser = serial.Serial(cfg.radio.rx_dev, cfg.radio.uart_baud, timeout=0.05)
+    except Exception as e:
+        report_q.put({
+            "type": "fatal",
+            "role": "yki",
+            "error": f"RX UART acilamadi ({cfg.radio.rx_dev} @ {cfg.radio.uart_baud} bps): {e}",
+        })
+        for h in list(logger.handlers):
+            h.close()
+        return
+
+    with ser:
         try:
             while not stop_ev.is_set():
                 try:
@@ -333,11 +382,25 @@ def run_tkn_pipeline(
     use_socat: bool = True,
     plain: bool = False,
     backup_only: bool = False,
+    role: str = "both",
+    uart_dev: str | None = None,
+    rx_dev: str | None = None,
+    baud: int | None = None,
 ) -> dict:
     cfg = load_config(config_path)
+    radio_overrides = {}
+    if uart_dev is not None:
+        radio_overrides["uart_dev"] = uart_dev
+    if rx_dev is not None:
+        radio_overrides["rx_dev"] = rx_dev
+    if baud is not None:
+        radio_overrides["uart_baud"] = int(baud)
+    if radio_overrides:
+        cfg = dataclasses.replace(cfg, radio=dataclasses.replace(cfg.radio, **radio_overrides))
+
     _ensure_psk(cfg.link.psk_file)
 
-    interactive = (not plain) and sys.stdout.isatty()
+    interactive = (not plain) and (role != "tx") and sys.stdout.isatty()
     dash = YkiDashboard(cfg.radio.rx_dev, interactive=interactive)
     mirror_yki = YkiReceiver(
         psk=_ensure_psk(cfg.link.psk_file),
@@ -346,8 +409,10 @@ def run_tkn_pipeline(
         g_cfg=cfg.guard,
     )
 
-    bus = TknBusProxy(cfg.limits.bus_xsub, cfg.limits.bus_xpub, hwm=cfg.limits.queue_max)
-    bus.start()
+    need_bus = role in ("both", "tx")
+    bus = TknBusProxy(cfg.limits.bus_xsub, cfg.limits.bus_xpub, hwm=cfg.limits.queue_max) if need_bus else None
+    if bus is not None:
+        bus.start()
 
     ctx_mp = mp.get_context("spawn")
     stop_ev = ctx_mp.Event()
@@ -366,25 +431,42 @@ def run_tkn_pipeline(
         "epoch_t0": time.time(),
         "mono_t0": time.monotonic(),
         "backup_only": backup_only,
+        "role": role,
     }
 
     proc_health: dict[str, dict] = {}
-    socat_cm = TknSocatBridge(cfg.radio.uart_dev, cfg.radio.rx_dev) if use_socat else None
+    eff_socat = use_socat and (role == "both")
+    socat_cm = TknSocatBridge(cfg.radio.uart_dev, cfg.radio.rx_dev) if eff_socat else None
 
     try:
         if socat_cm is not None:
             socat_cm.__enter__()
 
-        procs = {
-            "producer": ctx_mp.Process(target=_producer_guard_proc, args=(run_cfg, stop_ev, report_q)),
-            "packager": ctx_mp.Process(target=_packager_uart_proc, args=(run_cfg, stop_ev, tx_done_ev, report_q)),
-            "yki": ctx_mp.Process(target=_yki_proc, args=(run_cfg, stop_ev, report_q)),
-        }
+        procs: dict[str, mp.Process] = {}
+        if role in ("both", "tx"):
+            procs["producer"] = ctx_mp.Process(target=_producer_guard_proc, args=(run_cfg, stop_ev, report_q))
+            procs["packager"] = ctx_mp.Process(target=_packager_uart_proc, args=(run_cfg, stop_ev, tx_done_ev, report_q))
+        if role in ("both", "rx"):
+            procs["yki"] = ctx_mp.Process(target=_yki_proc, args=(run_cfg, stop_ev, report_q))
+
         for p in procs.values():
             p.start()
 
+        if role == "tx":
+            print(
+                f"[TX-HAZIR] dev={cfg.radio.uart_dev} baud={cfg.radio.uart_baud} "
+                f"fixed_mode={cfg.radio.fixed_mode_prefix} profile={cfg.scheduler.tx_profile} "
+                f"(durdurmak icin Ctrl+C)",
+                flush=True,
+            )
+        elif role == "rx" and not interactive:
+            print(
+                f"[RX-HAZIR] dev={cfg.radio.rx_dev} baud={cfg.radio.uart_baud} (durdurmak icin Ctrl+C)",
+                flush=True,
+            )
+
         tx_done_at: float | None = None
-        unlimited = count <= 0
+        unlimited = (count <= 0) or (role == "rx")
         timeout_s = None if unlimited else max(25.0, (count * cfg.scheduler.state_interval_s / run_cfg["speed"]) + 20.0)
         start_wall = time.monotonic()
 
@@ -397,6 +479,20 @@ def run_tkn_pipeline(
                         fatal_error = f"[{msg['role']}] {msg['error']}"
                     elif msg["type"] in ("health", "done"):
                         proc_health[msg["role"]] = msg
+                    elif msg["type"] == "tx_evt":
+                        print(
+                            f"[TX] sess={msg['session']} ctr={msg['ctr']} {msg['prio']} {msg['msg_type']} "
+                            f"bytes={msg['bytes']}B dev={msg['dev']}@{msg['baud']} "
+                            f"ledger={msg['ledger_used_s']}s/36s",
+                            flush=True,
+                        )
+                    elif msg["type"] == "tx_blocked":
+                        print(
+                            f"[TX-BLOK] neden={msg['reason']} gate={msg['gate']} "
+                            f"ledger={msg['ledger_used_s']}s/36s",
+                            file=sys.stderr,
+                            flush=True,
+                        )
                     elif msg["type"] == "yki_evt":
                         evt = msg["evt"]
                         mirror_yki.stats = Counter(msg["stats"])
@@ -453,7 +549,8 @@ def run_tkn_pipeline(
     finally:
         if socat_cm is not None:
             socat_cm.__exit__(None, None, None)
-        bus.stop()
+        if bus is not None:
+            bus.stop()
 
     total_rss = round(sum(h.get("peak_rss_mb", 0.0) for h in proc_health.values()), 2)
     return {
@@ -489,7 +586,11 @@ def main(argv=None) -> int:
     ap.add_argument("--speed", type=float, default=20.0, help="zaman hizlandirma (1.0 = gercek zaman)")
     ap.add_argument("--mem-mb", type=int, default=512)
     ap.add_argument("--cpus", type=int, default=2)
-    ap.add_argument("--no-socat", action="store_true", help="disaridan baslatilmis /tmp/tkn_tx <-> /tmp/tkn_rx kullan")
+    ap.add_argument("--no-socat", action="store_true", help="disaridan baslatilmis /tmp/tkn_tx <-> /tmp/tkn_rx veya gercek UART kullan")
+    ap.add_argument("--role", default="both", choices=["both", "tx", "rx"], help="both=simulasyon, tx=sadece Pi 5 verici, rx=sadece YKI alici")
+    ap.add_argument("--uart-dev", default=None, help="verici seri portunu ez (orn. /dev/ttyAMA0 veya /dev/ttyUSB0)")
+    ap.add_argument("--rx-dev", default=None, help="alici seri portunu ez (orn. /dev/ttyUSB0)")
+    ap.add_argument("--baud", type=int, default=None, help="UART baud hizini ez (E22 fabrika cikisi: 9600)")
     ap.add_argument("--plain", action="store_true", help="TUI yerine duz satir cikti")
     ap.add_argument("--backup-only", action="store_true", help="kasitli yedek veri modu (err_flags=0x4)")
     args = ap.parse_args(argv)
@@ -503,9 +604,13 @@ def main(argv=None) -> int:
         speed=args.speed,
         mem_mb=args.mem_mb,
         cpus=args.cpus,
-        use_socat=not args.no_socat,
+        use_socat=(not args.no_socat) and (args.role == "both"),
         plain=args.plain,
         backup_only=args.backup_only,
+        role=args.role,
+        uart_dev=args.uart_dev,
+        rx_dev=args.rx_dev,
+        baud=args.baud,
     )
     print("\nOZET:", json.dumps(summary, indent=2, ensure_ascii=False))
     return 0

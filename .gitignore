@@ -1,6 +1,7 @@
 # Gizli ortam degiskenleri (ASLA Git'e eklenmez)
 .env
 .env.*
+!.env.example
 
 # Python / uv
 .venv/
