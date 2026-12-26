@@ -1,0 +1,10 @@
+# Gizli ortam degiskenleri (ASLA Git'e eklenmez)
+.env
+.env.*
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/

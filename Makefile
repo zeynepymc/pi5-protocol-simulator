@@ -1,4 +1,4 @@
-.PHONY: help setup setup-gemini test test-slow tkn tkn-target tkn-multi tkn-offline tkn-real sim sim-target sim-offline
+.PHONY: help setup setup-gemini test test-slow tkn tkn-target tkn-multi tkn-offline tkn-real sim sim-target sim-offline sim-real
 
 help:
 	@echo "Kullanilabilir komutlar (simulasyonlar Ctrl+C ile durdurulana kadar kesintisiz akar):"
@@ -10,10 +10,11 @@ help:
 	@echo "  make tkn-target   - TKN-Link hedef tespiti simulasyonu (kesintisiz)"
 	@echo "  make tkn-multi    - TKN-Link coklu hedef simulasyonu (kesintisiz)"
 	@echo "  make tkn-offline  - TKN-Link cevrimdisi / yedek veri testi (kesintisiz)"
-	@echo "  make tkn-real     - TKN-Link gercek Gemini (GEMINI_API_KEY + GEMINI_MODEL gerekli, kesintisiz)"
+	@echo "  make tkn-real     - TKN-Link gercek Gemini (.env veya env degiskenleri ile)"
 	@echo "  make sim          - gemsim normal simulasyon (kesintisiz)"
 	@echo "  make sim-target   - gemsim hedef tespiti simulasyonu (kesintisiz)"
 	@echo "  make sim-offline  - gemsim cevrimdisi / yedek veri testi (kesintisiz)"
+	@echo "  make sim-real     - gemsim gercek Gemini (.env veya env degiskenleri ile)"
 
 setup:
 	uv sync --extra dev
@@ -40,7 +41,7 @@ tkn-offline:
 	uv run tkn --fail offline --forever
 
 tkn-real:
-	uv run tkn --real --scenario target --forever --speed 20
+	@bash -c 'set -a; [ -f .env ] && source .env; set +a; exec uv run tkn --real --scenario target --forever --speed 20'
 
 sim:
 	uv run pisim --scenario normal --forever
@@ -50,3 +51,6 @@ sim-target:
 
 sim-offline:
 	uv run pisim --fail offline --forever
+
+sim-real:
+	@bash -c 'set -a; [ -f .env ] && source .env; set +a; exec uv run pisim --real --scenario target --forever --speed 1'
